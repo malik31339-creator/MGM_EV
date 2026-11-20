@@ -1,15 +1,21 @@
 {
   "name": "mgm-ev-relay",
-  "version": "1.0.0",
-  "description": "Tiny HTTP relay for MGM EV cart teleoperation",
+  "version": "3.0.0",
+  "description": "Low-latency relay + cockpit for the MGM JNEC teleoperated EV cart (long-poll, sequence-ordered commands, latency-adaptive speed governor, black-box recorder)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node test/sim.js && node test/cockpit.js",
+    "test:relay": "node test/sim.js",
+    "test:cockpit": "node test/cockpit.js"
   },
   "dependencies": {
     "express": "^4.19.2"
   },
+  "devDependencies": {
+    "jsdom": "^24.0.0"
+  },
   "engines": {
-    "node": "18.x"
+    "node": ">=18"
   }
 }
