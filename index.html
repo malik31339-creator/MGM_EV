@@ -163,6 +163,36 @@ footer .right{margin-left:auto;display:flex;gap:8px}
   .vtrack{min-height:180px}
   .pills{margin-left:0;width:100%}
 }
+
+/* cockpit camera — replaces the cart diagram (v3.1) */
+.cartcam{position:relative;background:#020409;border:1px solid var(--line2);border-radius:12px;overflow:hidden;margin:10px 0;min-height:230px;display:flex;align-items:stretch}
+.cartcam img{width:100%;min-height:230px;max-height:46vh;object-fit:contain;background:#020409}
+.camidle{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#5b6c8c;font:12px var(--mono);letter-spacing:.04em;padding:18px;line-height:1.6}
+.camidle b{color:#8fa8ce;display:block;margin-bottom:6px;font-size:13px}
+#vidLost{position:absolute;inset:0;display:none;place-items:center;background:rgba(239,68,68,.18);color:#ffc2c2;font:600 13px var(--mono);text-align:center;padding:20px}
+.vidbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:2px 0 4px}
+.vidbar input{flex:1;min-width:140px}
+.tiny{font-size:10.5px;line-height:1.5;margin:0}
+#vidState{color:var(--amber)}
+
+
+.presets{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.chip{font:11px var(--mono);color:#a9bdd9;background:#131d2f;border:1px solid var(--line2);border-radius:999px;padding:6px 11px;cursor:pointer;letter-spacing:.02em;transition:all .15s}
+.chip:hover{border-color:#35507c;color:#d5e2f5}
+.chip.on{border-color:var(--amber);color:var(--amber);box-shadow:0 0 8px rgba(245,165,36,.25)}
+
+
+/* Teledrive studio: camera-first layout */
+body{max-width:1680px;background-color:#080c14;background-image:radial-gradient(1100px 600px at 50% -20%,#183847 0%,transparent 68%),linear-gradient(135deg,#080c14,#0a101d)}
+header{padding:10px 4px 18px;border-color:#25374a}.brand h1{letter-spacing:.13em}.brand .mark{border-color:#2b6971;background:#102732}
+main{grid-template-columns:minmax(195px,235px) minmax(0,1fr) minmax(195px,235px);gap:14px;margin-top:16px}
+.card{border-radius:18px;border-color:#24344a;background:linear-gradient(145deg,#121c2b,#0b121f);box-shadow:0 12px 30px #0003}
+.center .card{padding:16px}.center .card h2{font-size:12px;letter-spacing:.16em}.cartcam{width:100%;min-height:300px;border-radius:14px;background:#05080c;border-color:#32475b}
+.cartcam img{min-height:300px;max-height:56vh}.vidbar{width:100%}.vidbar input{min-width:120px}.steering-note{width:100%;margin-top:10px;color:#f6c27a}
+.htrack{height:70px;background:#101e2c}.htrack .cap{width:10px;border-radius:6px;box-shadow:0 0 18px #22d3ee99}
+#estop{padding:17px 8px}.lat{margin-top:14px}.lat .card{box-shadow:none}.pill{background:#0c1824}.chip{font-weight:700;min-height:34px}.presets{justify-content:center}
+@media(max-width:1080px){main{grid-template-columns:1fr 1fr}.center{grid-column:1/-1;order:-1}}
+@media(max-width:680px){main{grid-template-columns:1fr}.cartcam,.cartcam img{min-height:220px}}
 </style>
 </head>
 <body>
@@ -185,24 +215,6 @@ footer .right{margin-left:auto;display:flex;gap:8px}
 
 <div id="banner"><span class="dot"></span><div><span id="bannerText"></span><small id="bannerSub"></small></div></div>
 
-<section class="lat">
-  <div class="card"><div class="lab">Browser ↔ Relay</div><div class="num" id="lBr">–<u>ms</u></div></div>
-  <div class="card"><div class="lab">Relay ↔ Cart</div><div class="num" id="lCart">–<u>ms</u></div></div>
-  <div class="card"><div class="lab">Est. command → cart</div><div class="num" id="lE2e">–<u>ms</u></div></div>
-  <div class="card"><div class="lab">Jitter σ (20)</div><div class="num" id="lJit">–<u>ms</u></div></div>
-  <div class="card"><div class="lab">Op heartbeat</div><div class="num" id="lAge">–<u>ms</u></div></div>
-  <div class="card"><div class="lab">Round trips, last 60 s &nbsp;·&nbsp; <span style="color:var(--cyan)">—</span> browser &nbsp; <span style="color:var(--amber)">—</span> cart</div><canvas id="spark"></canvas></div>
-  <div class="card budget">
-    <span class="lab" style="letter-spacing:.14em">Latency budget</span>
-    <div class="track"><div class="seg" id="seg1" style="width:33%"></div><div class="seg" id="seg2" style="width:6%"></div><div class="seg" id="seg3" style="width:33%"></div></div>
-    <div class="leg">
-      <em><i style="background:var(--cyan)"></i><span id="legBr">browser → relay – ms</span></em>
-      <em><i style="background:#33415e"></i>relay ~2 ms</em>
-      <em><i style="background:var(--amber)"></i><span id="legCart">relay → cart – ms</span></em>
-    </div>
-    <span class="total" id="budgetTotal">end-to-end – ms</span>
-  </div>
-</section>
 
 <main>
   <!-- ================= LEFT: throttle + brake ================= -->
@@ -211,6 +223,11 @@ footer .right{margin-left:auto;display:flex;gap:8px}
       <h2><span>Throttle</span><b id="thrTag">limit 40 %</b></h2>
       <canvas id="thrGauge"></canvas>
       <div class="dual"><span>cmd <b id="thrCmd">0</b>%</span><span>cart <b id="thrAct">–</b>%</span></div>
+      <div class="presets" id="limPresets">
+        <button class="chip on" data-lim="15">CRAWL 15</button>
+        <button class="chip" data-lim="25">CRUISE 25</button>
+        <button class="chip" data-lim="40">OPEN 40</button>
+      </div>
     </div>
     <div class="card" style="flex:1">
       <h2><span>Brake</span><b id="brkTag">released</b></h2>
@@ -224,46 +241,26 @@ footer .right{margin-left:auto;display:flex;gap:8px}
   <!-- ================= CENTER: cart view + steering + E-STOP ================= -->
   <div class="col center">
     <div class="card" style="flex:1">
-      <h2 style="width:100%"><span>Cart</span><b id="strMode">mode –</b></h2>
-      <div class="cartview">
-        <svg viewBox="0 0 240 320" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="gThr" cx="0.5" cy="0" r="0.9">
-              <stop offset="0" stop-color="#f5a524" stop-opacity="0.9"/><stop offset="1" stop-color="#f5a524" stop-opacity="0"/>
-            </radialGradient>
-            <radialGradient id="gBrk" cx="0.5" cy="1" r="0.9">
-              <stop offset="0" stop-color="#ef4444" stop-opacity="0.95"/><stop offset="1" stop-color="#ef4444" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <!-- glows (opacity driven by ta / ba) -->
-          <ellipse class="glow" id="glowThr" cx="120" cy="30" rx="88" ry="46" fill="url(#gThr)" opacity="0"/>
-          <ellipse class="glow" id="glowBrk" cx="120" cy="292" rx="88" ry="48" fill="url(#gBrk)" opacity="0"/>
-          <!-- rear wheels -->
-          <rect x="30" y="206" width="26" height="70" rx="9" fill="#1d2b42" stroke="#33507a" stroke-width="1.5"/>
-          <rect x="184" y="206" width="26" height="70" rx="9" fill="#1d2b42" stroke="#33507a" stroke-width="1.5"/>
-          <!-- body -->
-          <rect x="58" y="34" width="124" height="248" rx="26" fill="#0f1726" stroke="#27395c" stroke-width="2"/>
-          <rect x="72" y="58" width="96" height="112" rx="12" fill="#16233a" stroke="#22304d" stroke-width="1.5"/>
-          <rect x="82" y="70" width="34" height="88" rx="8" fill="#1b2b47"/>
-          <rect x="124" y="70" width="34" height="88" rx="8" fill="#1b2b47"/>
-          <rect x="66" y="186" width="108" height="76" rx="10" fill="#131f36" stroke="#22304d"/>
-          <!-- steering wheel hint -->
-          <circle cx="120" cy="205" r="15" stroke="#33507a" stroke-width="2.5"/>
-          <path d="M120 190v30 M105 205h30" stroke="#33507a" stroke-width="2.5"/>
-          <!-- headlights -->
-          <circle cx="86" cy="46" r="5" fill="#f5d76e" opacity="0.9" id="lampL"/>
-          <circle cx="154" cy="46" r="5" fill="#f5d76e" opacity="0.9" id="lampR"/>
-          <!-- front wheels (rotated by steering) -->
-          <g class="wheelF" id="wheelFL"><rect x="36" y="62" width="24" height="64" rx="8" fill="#24466b" stroke="#4e7db3" stroke-width="1.5"/></g>
-          <g class="wheelF" id="wheelFR"><rect x="180" y="62" width="24" height="64" rx="8" fill="#24466b" stroke="#4e7db3" stroke-width="1.5"/></g>
-        </svg>
+      <h2 style="width:100%"><span>Cart camera</span><b><span id="strMode" style="font-style:normal;color:#9fb4d8">mode –</span> · <span id="vidState">off</span></b></h2>
+      <div class="cartcam" id="vidWrap">
+        <img id="vidImg" alt="cart camera stream">
+        <div class="camidle" id="vidIdle"><span><b>camera off</b>start IP Webcam on the cart phone — the feed appears here automatically</span></div>
+        <div id="vidLost">VIDEO ERROR — release throttle and stop safely. Video loss may not stop the cart.</div>
       </div>
+      <div class="vidbar">
+        <input type="text" id="vidUrl" placeholder="https://xxxx.trycloudflare.com" autocomplete="off" spellcheck="false" aria-label="MJPEG stream URL">
+        <button class="btn" id="vidBtn">Connect</button>
+        <button class="btn" id="vidAutoBtn">Use AUTO</button>
+        <button class="btn danger" id="vidOff">Stop</button>
+      </div>
+      <div class="hint tiny">AUTO follows the phone tunnel. Confirm the picture is moving: a frozen stream may not be detected. <b style="color:var(--red)">No usable video = stop safely.</b></div>
       <div id="fsTag">FAILSAFE –</div>
       <div class="htrack" id="str"><div class="mid"></div><div class="fill"></div><div class="cap"></div></div>
       <div class="row"><span>◀ LEFT</span><span id="strV">steer 0 %</span><span>RIGHT ▶</span></div>
       <div class="dual" style="margin-top:10px">
-        <span>cmd <b id="strCmd">0</b>%</span><span>wheel <b id="strPos">–</b></span>
+        <span>requested <b id="strCmd">0</b>%</span><span>position <b id="strPos">–</b></span>
       </div>
+      <div class="hint tiny steering-note">OPEN-LOOP: release stops steering motor, not wheel centering. No automatic rack limits. Direction reversed for this cart; verify safely.</div>
       <button id="estop"><span id="estopHold"></span><span style="position:relative">Emergency Brake<small id="estopSub">Space / Esc · latches · hold 1 s to release</small></span></button>
       <div class="src" style="margin-top:10px">
         <span id="srcKeys">Keys</span><span id="srcPad">Gamepad</span><span id="srcTouch">Touch</span>
@@ -301,6 +298,26 @@ footer .right{margin-left:auto;display:flex;gap:8px}
   </div>
 </main>
 
+<section class="lat">
+  <div class="card"><div class="lab">Browser ↔ Relay</div><div class="num" id="lBr">–<u>ms</u></div></div>
+  <div class="card"><div class="lab">Relay ↔ Cart</div><div class="num" id="lCart">–<u>ms</u></div></div>
+  <div class="card"><div class="lab">Est. command → cart</div><div class="num" id="lE2e">–<u>ms</u></div></div>
+  <div class="card"><div class="lab">Jitter σ (20)</div><div class="num" id="lJit">–<u>ms</u></div></div>
+  <div class="card"><div class="lab">Op heartbeat</div><div class="num" id="lAge">–<u>ms</u></div></div>
+  <div class="card"><div class="lab">Round trips, last 60 s &nbsp;·&nbsp; <span style="color:var(--cyan)">—</span> browser &nbsp; <span style="color:var(--amber)">—</span> cart</div><canvas id="spark"></canvas></div>
+  <div class="card budget">
+    <span class="lab" style="letter-spacing:.14em">Latency budget</span>
+    <div class="track"><div class="seg" id="seg1" style="width:33%"></div><div class="seg" id="seg2" style="width:6%"></div><div class="seg" id="seg3" style="width:33%"></div></div>
+    <div class="leg">
+      <em><i style="background:var(--cyan)"></i><span id="legBr">browser → relay – ms</span></em>
+      <em><i style="background:#33415e"></i>relay ~2 ms</em>
+      <em><i style="background:var(--amber)"></i><span id="legCart">relay → cart – ms</span></em>
+    </div>
+    <span class="total" id="budgetTotal">end-to-end – ms</span>
+  </div>
+</section>
+
+
 <section class="bottom">
   <div class="card">
     <h2><span>Connection</span><b id="connState">–</b></h2>
@@ -308,8 +325,8 @@ footer .right{margin-left:auto;display:flex;gap:8px}
       <div><label for="url">Relay URL — blank = this page's server</label><input type="text" id="url" placeholder="https://mgm-ev.onrender.com" autocomplete="off" spellcheck="false"></div>
       <div><label for="key">Cart key (CART_KEY on Render)</label><input type="password" id="key" placeholder="secret" autocomplete="off"></div>
       <div class="hint">
-        <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> emergency brake · gamepad: left stick steers, triggers drive/brake · drag the on-screen tracks.<br>
-        Everything springs back to zero when released (dead-man). Brake always overrides throttle. Closing or hiding this page commands full brake.
+        <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>0</kbd> neutral steering command (does not centre wheels) · hold <kbd>Shift</kbd> = fine precision · <kbd>Space</kbd> E-stop · preset chips set the throttle limit · gamepad: left stick + triggers · drag the tracks.<br>
+        Releasing controls returns their commands to zero; wheels do not automatically centre. Brake overrides throttle. Page hide/close attempts a brake command; delivery is not guaranteed. Use a physical emergency stop.
       </div>
     </div>
   </div>
@@ -322,24 +339,10 @@ footer .right{margin-left:auto;display:flex;gap:8px}
         <button class="btn danger" id="simDrop">Kill cart link 4 s</button>
         <button class="btn" id="btnLog">⤓ Black-box CSV</button>
       </div>
-      <div class="hint">SIM mode replaces the network with a local model — throttle/steer/brake, the failsafes, the governor and the latency displays all behave exactly like the real thing. Perfect for rehearsing a demo or showing the safety design without the cart. <b style="color:var(--amber)">Nothing is sent to the real vehicle.</b></div>
+      <div class="hint">SIM mode replaces the network with a local model — throttle/steer/brake, the governor and the latency displays are approximations, not proof of real-world safety. Perfect for rehearsing a demo or showing the safety design without the cart. <b style="color:var(--amber)">Nothing is sent to the real vehicle.</b></div>
     </div>
   </div>
-  <div class="card" style="grid-column:1/-1">
-    <h2><span>Live video — phone camera on the cart</span><b id="vidState">off</b></h2>
-    <div class="settings" style="margin-top:10px">
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <div style="flex:1;min-width:260px"><label for="vidUrl">MJPEG stream URL (IP Webcam on the cart phone, via Cloudflare tunnel)</label><input type="text" id="vidUrl" placeholder="https://xxxx.trycloudflare.com" autocomplete="off" spellcheck="false"></div>
-        <button class="btn" id="vidBtn">Connect</button>
-        <button class="btn danger" id="vidOff">Stop</button>
-      </div>
-      <div id="vidWrap" style="display:none;margin-top:10px;background:#020409;border:1px solid var(--line2);border-radius:10px;overflow:hidden;position:relative">
-        <img id="vidImg" alt="cart camera stream" style="width:100%;max-height:420px;object-fit:contain;display:block">
-        <div id="vidLost" style="display:none;position:absolute;inset:0;background:rgba(239,68,68,.18);color:#ffc2c2;font:600 13px var(--mono);place-items:center;text-align:center;padding:20px">VIDEO LOST — release the throttle; the cart will failsafe on its own</div>
-      </div>
-      <div class="hint">Stage-2 teleop video: IP Webcam on the cart phone + a Cloudflare tunnel in Termux ≈ 0.3–0.8 s glass-to-glass over 4G. Keep it under ~1 Mbps (640×480 · 15 fps · quality 60) so the control link does not bufferbloat — watch the <b>Cart RTT</b> panel while video runs; the governor protects you if it climbs. Rule: <b style="color:var(--red)">no video = no throttle.</b></div>
-    </div>
-  </div>
+  
 </section>
 
 <footer>
@@ -360,14 +363,14 @@ const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------------- state ---------------- */
-const st = { t:0, b:0, s:0, estop:false, lim:40 };
+const st = { t:0, b:0, s:0, estop:false, lim:15 };
 const sid = Math.random().toString(36).slice(2,10);
 let n = 0, inflight = null, lastSendAt = 0, lastSentSig = "";
 let lastRespAt = 0, online = null, authFail = false;
 let rtts = [], histB = [], histC = [], cartRtt = -1, lastCartSeen = -1, lastStatus = null;
 let tel = null;                       // latest cart telemetry
 let bootAt = Date.now();
-let srcActive = { keys:false, pad:false, touch:false, padAt:0 };
+let srcActive = { keys:false, pad:false, touch:false, padAt:-Infinity };
 
 /* failsafe / steering-fault vocabularies (matches firmware v2.1) */
 const FS = {0:"armed · ok",1:"OPERATOR STALE",2:"LINK LOST",3:"reserved",4:"KEY REJECTED",5:"reserved",6:"reserved",7:"reserved",8:"DAC FAULT"};
@@ -403,7 +406,7 @@ function log(msg, cls){
    SIMULATION BACKEND — models relay + cart + cellular network locally
    ===================================================================== */
 const sim = {
-  on: sget("evsim","0") === "1",
+  on: true, // safe startup: operator must deliberately select live mode
   base: clamp(+sget("evsimbase",220), 40, 3000),
   chaos: false, outageUntil: 0,
   rev: 0, seq: 0, lastN: 0, cmd: {t:0,b:0,s:0},
@@ -493,9 +496,12 @@ setInterval(()=>{                                  // cart-side model (its own f
 async function sendNow(){
   if (inflight) return;
   const eff = effective();
+  const requestWasSim = sim.on;
   const sig = eff.t+","+eff.b+","+eff.s;
   lastSentSig = sig; lastSendAt = performance.now();
-  const bodyObj = { sid, n: ++n, t: eff.t, b: eff.b, s: eff.s, k: key() };
+  // This cart was reported to steer in the opposite direction. UI values are
+  // operator-facing; invert only the transmitted steering sign. Bench-verify.
+  const bodyObj = { sid, n: ++n, t: eff.t, b: eff.b, s: -eff.s, k: key() };
   const body = JSON.stringify(bodyObj);
   const t0 = performance.now();
   const ctl = new AbortController();
@@ -503,12 +509,13 @@ async function sendNow(){
   const to = setTimeout(()=>ctl.abort(), 1500);
   try{
     let j;
-    if (sim.on){ j = await simRequest(bodyObj); }
+    if (requestWasSim){ j = await simRequest(bodyObj); }
     else{
       const r = await fetch(base()+"/cmd", { method:"POST", body, headers:{"Content-Type":"text/plain"}, signal:ctl.signal, cache:"no-store" });
       if (r.status === 401){ onAuthFail(); return; }
       j = await r.json().catch(()=>({}));
     }
+    if (requestWasSim !== sim.on) return; // discard response from previous mode
     const rtt = performance.now() - t0;
     if (j && j.authFail){ onAuthFail(); return; }
     if (j && j.ok){ onStatus(j, rtt); }
@@ -531,7 +538,7 @@ function onAuthFail(){
   pill("pillOp","bad","Key rejected"); setConn("401 — wrong key");
 }
 function onLinkDown(){
-  if (online !== false){ log(sim.on ? "network drop (sim)" : "relay unreachable — cart must be failsafing","t-bad"); }
+  if (online !== false){ log(sim.on ? "network drop (sim)" : "relay unreachable — stop safely; physical braking not verified","t-bad"); }
   online = false; pill("pillOp","bad","Operator offline"); pill("pillCart","warn","Cart ?"); setConn("offline");
 }
 function onStatus(j, rtt){
@@ -558,14 +565,14 @@ addEventListener("pagehide", ()=>{
 });
 document.addEventListener("visibilitychange", ()=>{
   if (document.hidden){
-    st.t=0; st.s=0; st.b=100; st.estop=false;
+    st.t=0; st.s=0; st.b=100; for(const k in keys) delete keys[k]; shiftFine=false;
     log("page hidden — full brake commanded","t-warn");
     drawAll();
     if (inflight && inflight.abort) inflight.abort();
     sendNow();
   } else {
     st.b = 0;                                     // visible again -> hands back control
-    log("page visible again — brake released, controls live","t-info");
+    log("page visible again — brake command cleared; physical state not verified","t-info");
     drawAll();
   }
 });
@@ -575,22 +582,37 @@ document.addEventListener("visibilitychange", ()=>{
    ===================================================================== */
 const keys = {};
 let kbThr=false, kbBrk=false, kbStr=false;
+let shiftFine = false;
 addEventListener("keydown", e=>{
-  if (e.target.tagName==="INPUT") return;
+  const tag = e.target && e.target.tagName;
+  const isText = tag==="INPUT" && (e.target.type==="text"||e.target.type==="password");
+  if (isText) return;                       // typing a key/URL — hands off
   const k = e.key.toLowerCase();
   if (k===" "||k==="escape"){ e.preventDefault(); if(!e.repeat) engageEstop(); return; }
-  if ("wsad".includes(k) || k.startsWith("arrow")){ keys[k]=true; e.preventDefault(); srcActive.keys=true; }
+  if (k==="shift"){ shiftFine = true; return; }
+  if (k==="0"){ st.s = 0; kbStr = false; delete keys.a; delete keys.d; delete keys.arrowleft; delete keys.arrowright; drawAll(); return; } // stop motor, not physical centre
+  if ("wsad".includes(k) || k.startsWith("arrow")){
+    const ae = document.activeElement;      // never let a focused slider/button eat the arrows
+    if (ae && ae !== document.body && ae.blur) ae.blur();
+    keys[k]=true; e.preventDefault(); srcActive.keys=true;
+  }
 });
-addEventListener("keyup", e=>{ delete keys[e.key.toLowerCase()]; });
-addEventListener("blur", ()=>{ for(const k in keys) delete keys[k]; st.t=0; st.b=0; st.s=0; drawAll(); });
+addEventListener("keyup", e=>{
+  const k = e.key.toLowerCase();
+  if (k==="shift"){ shiftFine = false; return; }
+  delete keys[k];
+});
+addEventListener("blur", ()=>{ for(const k in keys) delete keys[k]; shiftFine=false; st.t=0; st.b=0; st.s=0; drawAll(); });
 setInterval(()=>{                                    // keyboard ramp, 25 Hz
   const up=keys.w||keys.arrowup, dn=keys.s||keys.arrowdown, lf=keys.a||keys.arrowleft, rt=keys.d||keys.arrowright;
+  const F = shiftFine;                                  // Shift = precision driving
+  const rThr = F?0.5:1, rBrk = F?6:12, rStr = F?4:7;    // 25 %/s throttle; Shift 12.5 %/s
   let ch=false;
-  if (up){ st.t=clamp(st.t+4,0,st.lim); ch=true; }
-  if (dn){ st.b=clamp(st.b+12,0,100); st.t=0; ch=true; } else if (st.b && kbBrk){ st.b=0; ch=true; }
+  if (up){ st.t=clamp(st.t+rThr,0,st.lim); ch=true; }
+  if (dn){ st.b=clamp(st.b+rBrk,0,100); st.t=0; ch=true; } else if (st.b && kbBrk){ st.b=0; ch=true; }
   kbBrk = !!dn;
-  if (lf&&!rt){ st.s=clamp(st.s-12,-100,0); ch=true; kbStr=true; }
-  else if (rt&&!lf){ st.s=clamp(st.s+12,0,100); ch=true; kbStr=true; }
+  if (lf&&!rt){ st.s=clamp(st.s-rStr,-100,0); ch=true; kbStr=true; }
+  else if (rt&&!lf){ st.s=clamp(st.s+rStr,0,100); ch=true; kbStr=true; }
   else if (kbStr){ st.s=0; kbStr=false; ch=true; }
   if (!up && kbThr){ st.t=0; ch=true; }
   kbThr = !!up;
@@ -603,7 +625,7 @@ function pollPad(){
   let p = null;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const q of pads){ if (q && q.connected){ p = q; break; } }
-  if (!p){ if (padInfo){ padInfo=""; srcActive.pad=false; $("srcPad").classList.remove("on"); } return; }
+  if (!p){ if (padInfo){ padInfo=""; srcActive.pad=false; srcActive.padAt=-Infinity; st.t=0; st.s=0; st.b=0; $("srcPad").classList.remove("on"); } return; }
   if (!padInfo){
     padInfo = (p.id||"gamepad").slice(0,26);
     srcActive.pad = true; $("srcPad").classList.add("on");
@@ -623,20 +645,21 @@ function pollPad(){
     st.t = Math.round(thr*100);
     st.b = Math.round(lt*100);
     if (st.b>3) st.t=0;
-  } else { st.t=0; st.s=0; if (!kbBrk) st.b=0; }
+  }
   drawAll();
 }
 
 /* draggable tracks (pointer) */
+let activePointers = 0;
 function track(el, vertical, onVal, onRelease){
   let active=false;
   const val = e=>{
     const r = el.getBoundingClientRect();
     return vertical ? (1-(e.clientY-r.top)/r.height)*100 : ((e.clientX-r.left)/r.width)*200-100;
   };
-  el.addEventListener("pointerdown", e=>{ active=true; el.setPointerCapture(e.pointerId); srcActive.touch=true; srcActive.touchAt=performance.now(); onVal(val(e)); drawAll(); e.preventDefault(); });
+  el.addEventListener("pointerdown", e=>{ if(active) return; active=true; activePointers++; el.setPointerCapture(e.pointerId); srcActive.touch=true; srcActive.touchAt=performance.now(); onVal(val(e)); drawAll(); e.preventDefault(); });
   el.addEventListener("pointermove", e=>{ if(active){ onVal(val(e)); drawAll(); } });
-  const end = ()=>{ if(active){ active=false; onRelease(); drawAll(); } };
+  const end = ()=>{ if(active){ active=false; activePointers--; onRelease(); drawAll(); } };
   el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); el.addEventListener("lostpointercapture", end);
 }
 track($("brk"), true,  v=>{ st.b=clamp(Math.round(v),0,100); if(st.b>3) st.t=0; }, ()=>{ st.b=0; });
@@ -650,9 +673,9 @@ track($("str"), false, v=>{ v=clamp(Math.round(v),-100,100); st.s=Math.abs(v)<3?
     return clamp((1-(e.clientY-r.top)/r.height)*100, 0, st.lim);
   };
   el.style.touchAction = "none"; el.style.cursor = "ns-resize";
-  el.addEventListener("pointerdown", e=>{ active=true; el.setPointerCapture(e.pointerId); srcActive.touch=true; srcActive.touchAt=performance.now(); st.t=Math.round(val(e)); drawAll(); e.preventDefault(); });
+  el.addEventListener("pointerdown", e=>{ if(active) return; active=true; activePointers++; el.setPointerCapture(e.pointerId); srcActive.touch=true; srcActive.touchAt=performance.now(); st.t=Math.round(val(e)); drawAll(); e.preventDefault(); });
   el.addEventListener("pointermove", e=>{ if(active){ st.t=Math.round(val(e)); drawAll(); } });
-  const end = ()=>{ if(active){ active=false; st.t=0; drawAll(); } };
+  const end = ()=>{ if(active){ active=false; activePointers--; st.t=0; drawAll(); } };
   el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); el.addEventListener("lostpointercapture", end);
 })();
 
@@ -669,8 +692,11 @@ function engageEstop(){
 }
 function releaseEstop(){
   if (!st.estop) return;
+  if (activePointers || Object.keys(keys).some(k=>["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) || st.t!==0 || st.s!==0 || st.b!==0){
+    log("E-STOP remains latched — release all driving controls first", "t-warn"); return;
+  }
   st.estop = false; st.b = 0;
-  log("emergency brake released (hold) — throttle locked until you return to zero","t-warn");
+  log("software brake released — verify physical controls before proceeding","t-warn");
   drawAll();
 }
 $("estop").addEventListener("pointerdown", e=>{
@@ -755,11 +781,11 @@ function drawBars(){
   $("strCmd").textContent = eff.s;
   const wheelAng = (tel && tel.pm===1 && tel.pos!=null) ? tel.pos : eff.s;   // real angle only in closed loop
   $("strPos").textContent = (tel && tel.pm===1) ? wheelAng+" %" : "open-loop";
-  $("wheelFL").style.transform = "rotate(" + (wheelAng*0.32) + "deg)";
-  $("wheelFR").style.transform = "rotate(" + (wheelAng*0.32) + "deg)";
+  { const wFL=$("wheelFL"), wFR=$("wheelFR");
+    if (wFL && wFR){ const wtr="rotate(" + (wheelAng*0.32) + "deg)"; wFL.style.transform=wtr; wFR.style.transform=wtr; } }
   const taa = tel && tel.ta!=null ? tel.ta : 0, baa = tel && tel.ba!=null ? tel.ba : 0;
-  $("glowThr").style.opacity = (taa/100*0.85).toFixed(2);
-  $("glowBrk").style.opacity = (baa/100*0.9).toFixed(2);
+  if ($("glowThr")) $("glowThr").style.opacity = (taa/100*0.85).toFixed(2);
+  if ($("glowBrk")) $("glowBrk").style.opacity = (baa/100*0.9).toFixed(2);
   $("thrCmd").textContent = eff.t;
   $("thrAct").textContent = tel && tel.ta!=null ? tel.ta : "–";
   $("thrTag").textContent = "limit " + st.lim + " %";
@@ -866,10 +892,10 @@ function drawBanner(){
   const online = lastStatus ? (lastStatus.cart && lastStatus.cart.online !== false) : null;
   const opDown = online===null ? false : (online===false ? true : (lastRespAt ? (performance.now()-lastRespAt>1600) : false));
   if (st.estop){ level="crit"; t="E-STOP ENGAGED — full brake commanded to the cart"; s="hold the button for one second to release · throttle re-arms only from zero"; }
-  else if (tel && tel.online!==false && tel.fs && tel.fs!==0){ level="crit"; t="CART FAILSAFE: "+(FS[tel.fs]||tel.fs); s="the ESP32 has cut throttle, applied 100 % brake and released steering — check the link, then return controls to zero"; }
-  else if (online===false && !sim.on){ level="crit"; t="CART LINK DOWN"; s="no /esp polls from the vehicle — its failsafe 2 is active (brake on)"; }
+  else if (tel && tel.online!==false && tel.fs && tel.fs!==0){ level="crit"; t="CART FAILSAFE: "+(FS[tel.fs]||tel.fs); s="firmware reports a fault and requests braking; physical brake action is not verified"; }
+  else if (online===false && !sim.on){ level="crit"; t="CART LINK DOWN"; s="no recent cart polls; check the physical cart and use its physical stop"; }
   else if (online===false && sim.on){ level="crit"; t="CART LINK DOWN (simulated)"; s="this is what the cart does on its own: throttle 0, brake 100 %, steering off"; }
-  else if (opDown && !sim.on){ level="crit"; t="OPERATOR LINK STALLED"; s="no successful relay round trip for seconds — the cart sees a stale operator (failsafe 1) and brakes"; }
+  else if (opDown && !sim.on){ level="crit"; t="OPERATOR LINK STALLED"; s="no successful relay round trip for seconds — cart may detect stale operator; verify physical stop"; }
   else if (online===null && !sim.on && Date.now()-bootAt>4000){ level="warn"; t="NO RELAY CONTACT YET"; s="check the URL and key — or flip SIM on to explore the console"; }
   else if (lastStatus && lastStatus.limit!=null && lastStatus.limit<100){ level="warn"; t="SPEED ENVELOPE LIMITED TO "+lastStatus.limit+" %"; s="adaptive governor: "+lastStatus.limitReason; }
   else if (sim.on){ level="info"; t="SIMULATION — no commands leave this browser"; s="drive with keys, gamepad or touch; use the sim deck to degrade the network"; }
@@ -902,22 +928,31 @@ setInterval(()=>{                                      // link watchdog + heartb
    SETTINGS + SIM DECK WIRING
    ===================================================================== */
 $("url").value = sget("evurl",""); $("key").value = sget("evkey","");
-st.lim = clamp(+sget("evlim",40),5,100);
+st.lim = 15; // conservative start on every page load
 $("lim").value = st.lim; $("limV").textContent = st.lim;
 $("url").onchange = e=>{ sset("evurl", e.target.value.trim()); log("relay URL set","t-info"); };
 $("key").onchange = e=>{ sset("evkey", e.target.value); authFail=false; log("cart key updated","t-info"); };
-$("lim").oninput = e=>{
-  st.lim = clamp(+e.target.value,5,100);
-  $("limV").textContent = st.lim;
-  sset("evlim", st.lim);
+function setLim(v, logIt){
+  v = clamp(v,5,100);
+  st.lim = v;
+  $("lim").value = v; $("limV").textContent = v; sset("evlim", v);
   if (st.t > st.lim) st.t = st.lim;
+  for (const c of document.querySelectorAll("#limPresets .chip")) c.classList.toggle("on", +c.dataset.lim === v);
   drawAll();
-};
+  if (logIt) log("operator limit → " + v + " %", "t-info");
+}
+document.querySelectorAll("#limPresets .chip").forEach(c=>{
+  c.addEventListener("click", ()=>setLim(+c.dataset.lim, true));
+});
+setLim(st.lim, false);
+$("lim").oninput = e=>{ setLim(clamp(+e.target.value,5,100), false); };
 $("simToggle").checked = sim.on;
 $("simToggle").onchange = e=>{
+  for (const k in keys) delete keys[k]; shiftFine=false; st.t=0; st.s=0; st.b=0;
   sim.on = e.target.checked; sset("evsim", sim.on?"1":"0");
   log(sim.on ? "SIMULATION on — nothing is sent to the real cart" : "SIMULATION off — live commands", sim.on?"t-warn":"t-info");
-  if (sim.on){ tel = null; lastStatus=null; online=null; }
+  tel=null; lastStatus=null; online=null; lastRespAt=0;
+  pill("pillCart","warn","Cart …"); pill("pillSafe","warn","Failsafe …"); setConn("connecting…");
 };
 $("simBase").value = sim.base; $("simBaseV").textContent = sim.base;
 $("simBase").oninput = e=>{
@@ -941,9 +976,10 @@ function vidConnect(u){
   $("vidUrl").value = u;
   $("vidImg").src = u + "/video";
   $("vidWrap").style.display = "block";
+  $("vidIdle").style.display = "none";
   $("vidLost").style.display = "none";
-  $("vidState").textContent = vidAuto ? "auto · live" : "live";
-  log("video stream connected" + (vidAuto ? " (auto via relay /vid)" : ""),"t-info");
+  $("vidState").textContent = vidAuto ? "auto · connecting" : "connecting";
+  log("video requested — confirm picture is moving", "t-info");
 }
 $("vidUrl").value = sget("evvid","");
 $("vidBtn").onclick = ()=>{
@@ -953,17 +989,27 @@ $("vidBtn").onclick = ()=>{
   sset("evvid", u);
   vidConnect(u);
 };
+$("vidAutoBtn").onclick = ()=>{
+  vidAuto=true; vidCur=""; sset("evvid", ""); $("vidUrl").value="";
+  $("vidImg").removeAttribute("src"); $("vidIdle").style.display="grid";
+  $("vidLost").style.display="none"; $("vidState").textContent="auto · waiting";
+  log("AUTO video enabled — waiting for phone", "t-info");
+};
 $("vidOff").onclick = ()=>{
+  vidAuto=false; sset("evvid", "");
   $("vidImg").removeAttribute("src");
-  $("vidWrap").style.display = "none";
+  $("vidIdle").style.display = "grid";
+  $("vidLost").style.display = "none";
   $("vidState").textContent = "off";
   vidCur = "";
   log("video stopped","t-info");
 };
+$("vidImg").onload = ()=>{ $("vidState").textContent = vidAuto ? "auto · image" : "image"; };
 $("vidImg").onerror = ()=>{
   $("vidLost").style.display = "grid";
   $("vidState").textContent = "LOST";
-  log("VIDEO LOST — release throttle, cart will failsafe","t-bad");
+  if (vidAuto) vidCur="";
+  log("VIDEO ERROR — stop safely; do not rely on automatic braking", "t-bad");
 };
 setInterval(async ()=>{                     // AUTO video poll: follow the phone's tunnel
   if (!vidAuto || sim.on) return;
@@ -1002,8 +1048,8 @@ for (const id of ["estop","simDrop","btnLog"]) $(id).addEventListener("pointerup
 drawAll(); drawSpark();
 pill("pillOp","warn","Operator …"); pill("pillCart","warn","Cart …"); pill("pillSafe","warn","Failsafe …");
 setConn("connecting…");
-log("Teledrive console ready v3.","t-info");
-if (sim.on) log("SIMULATION restored from last session","t-warn");
+log("Teledrive studio ready — steering sign inverted; verify before use.","t-info");
+if (sim.on) log("SIMULATION starts on — verify before enabling live mode","t-warn");
 if (!location.protocol.startsWith("http") && !$("url").value)
   log("opened as a local file — enter the relay URL below, or use SIM","t-warn");
 </script>
