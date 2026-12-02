@@ -1,15 +1,14 @@
 /*
   MGM EV relay  -  MGM JNEC teleoperated EV cart, server v3
   ==========================================================================
-  Drop-in upgrade of relay v2. Wire protocol is UNCHANGED, so the existing
-  v2 ESP32 firmware and the old cockpit keep working:
+  Wire protocol (backwards-compatible with v2 5-field ESP32 firmware):
 
-    POST /cmd   body: text/plain containing JSON  {sid,n,t,b,s,k}
+    POST /cmd   body: text/plain containing JSON  {sid,n,t,b,s,r,k}
                 (JSON inside text/plain => no CORS preflight; a plain
-                 "t,b,s[,n]" CSV body is also accepted for older tools)
+                 "t,b,s[,n[,r]]" CSV body is also accepted; r defaults to 0)
                 reply: JSON status snapshot (see statusJson())
     POST /esp   body: "since,fs,sf,pm,pos,ta,ba,key"   (text/plain)
-                reply: "t,b,s,rev,age"                 (text/plain)
+                reply: "t,b,s,rev,age,r"               (text/plain, r: 0=FWD, 1=REV)
                 Long-poll: if a command newer than `since` already exists the
                 reply is immediate; otherwise the request is held up to
                 HOLD_MS (default 250 ms) and answered the instant a new
@@ -34,7 +33,7 @@
      restarted Cloudflare quick tunnel never needs manual URL re-pasting.
 
   Env:  PORT (Render sets it), CART_KEY (required), HOLD_MS (default 250),
-        ADAPTIVE (default on), MAX_LOG (default 8000 rows)
+        ADAPTIVE (default on), MAX_LOG (default 8000 rows), REV_MAX (default 100)
   ==========================================================================
 */
 
@@ -49,6 +48,7 @@ const CART_KEY   = process.env.CART_KEY || '';
 const HOLD_MS    = clampNum(process.env.HOLD_MS ?? 250, 0, 2000);
 const ADAPTIVE   = process.env.ADAPTIVE !== '0';
 const MAX_LOG    = clampNum(process.env.MAX_LOG ?? 8000, 100, 200000);
+const REV_MAX    = clampNum(process.env.REV_MAX ?? 100, 0, 100);
 const CART_ONLINE_MS = 3000;   // relay<->cart quiet this long => cart "offline"
 const BRAKE_INTERLOCK = 3;     // b > 3  =>  t = 0   (mirrors the firmware)
 
@@ -68,8 +68,8 @@ function clampI(v, lo, hi)   { const n = Math.round(Number(v)); if (!Number.isFi
 // break a session - the cart simply gets the newest state next poll.
 const state = {
   rev: 0, seq: 0,
-  raw: { t: 0, b: 0, s: 0 },   // last accepted operator command (clamped)
-  cmd: { t: 0, b: 0, s: 0 },   // effective = raw + interlock + adaptive limit
+  raw: { t: 0, b: 0, s: 0, r: 0 },   // last accepted operator command (clamped)
+  cmd: { t: 0, b: 0, s: 0, r: 0 },   // effective = raw + interlock + adaptive limit
   sid: null, lastN: 0,
   lastOpAt: 0, opIntEma: null, // when the browser last spoke / its interval EMA
   cart: {
@@ -122,11 +122,12 @@ function updateLimit() {
 }
 
 function effectiveCmd() {
-  const { t, b, s } = state.raw;
+  const { t, b, s, r } = state.raw;
   let te = t;
   if (b > BRAKE_INTERLOCK) te = 0;   // brake always wins (also enforced in firmware)
   te = Math.min(te, state.limit);    // adaptive envelope
-  return { t: te, b, s };
+  if (r) te = Math.min(te, REV_MAX); // optional server-side reverse ceiling
+  return { t: te, b, s, r: r ? 1 : 0 };
 }
 
 // ------------------------------ status ----------------------------------
@@ -137,10 +138,11 @@ function statusJson(applied) {
     applied: !!applied,
     n: state.lastN,
     rev: state.rev,
-    t: state.cmd.t, b: state.cmd.b, s: state.cmd.s,     // effective
-    raw: { t: state.raw.t, b: state.raw.b, s: state.raw.s },
+    t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r, // effective
+    raw: { t: state.raw.t, b: state.raw.b, s: state.raw.s, r: state.raw.r },
     limit: state.limit,
     limitReason: state.limitReason,
+    revMax: REV_MAX,
     adaptive: ADAPTIVE,
     ageMs: state.lastOpAt ? Date.now() - state.lastOpAt : -1,
     opIntervalMs: state.opIntEma == null ? -1 : Math.round(state.opIntEma),
@@ -178,9 +180,9 @@ app.post('/cmd', (req, res) => {
   const body = typeof req.body === 'string' ? req.body.trim() : '';
   let m = null;
   if (body.startsWith('{')) { try { m = JSON.parse(body); } catch (e) { /* fall through */ } }
-  if (!m && body.length) {                       // legacy CSV "t,b,s[,n]"
+  if (!m && body.length) {                       // legacy CSV "t,b,s[,n[,r]]"
     const p = body.split(',');
-    if (p.length >= 3) m = { t: p[0], b: p[1], s: p[2], n: p[3] };
+    if (p.length >= 3) m = { t: p[0], b: p[1], s: p[2], n: p[3], r: p[4] };
   }
   if (!m) return res.status(400).json({ ok: false, error: 'bad body' });
 
@@ -191,6 +193,7 @@ app.post('/cmd', (req, res) => {
   const t = clampI(m.t, 0, 100);
   const b = clampI(m.b, 0, 100);
   const s = clampI(m.s, -100, 100);
+  const r = (m.r === true || Number(m.r) > 0) ? 1 : 0;
 
   let applied = false;
   if (sid !== state.sid) {                       // new page load / new operator
@@ -207,15 +210,15 @@ app.post('/cmd', (req, res) => {
       const gap = state.lastOpAt - prev;
       state.opIntEma = state.opIntEma == null ? gap : state.opIntEma * 0.8 + gap * 0.2;
     }
-    state.raw = { t, b, s };
+    state.raw = { t, b, s, r };
     updateLimit();
     state.cmd = effectiveCmd();
     state.rev = state.seq;
 
-    const key = `${state.cmd.t},${state.cmd.b},${state.cmd.s},${state.limit}`;
+    const key = `${state.cmd.t},${state.cmd.b},${state.cmd.s},${state.cmd.r},${state.limit}`;
     if (key !== lastCmdLogKey) {                 // log on change only
       lastCmdLogKey = key;
-      logEvent('cmd', { t: state.cmd.t, b: state.cmd.b, s: state.cmd.s,
+      logEvent('cmd', { t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r,
                         rawT: t, limit: state.limit, fs: state.cart.fs, ta: state.cart.ta, ba: state.cart.ba });
     }
     wakeCart();                                  // answer parked /esp polls now
@@ -254,7 +257,7 @@ app.post('/esp', (req, res) => {
   if (nowMs - lastTelLogAt >= 1000) {            // ~1 Hz telemetry snapshots
     lastTelLogAt = nowMs;
     logEvent('tel', { fs: c.fs, sf: c.sf, pm: c.pm, pos: c.pos, ta: c.ta, ba: c.ba,
-                      t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, limit: state.limit });
+                      t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r, limit: state.limit });
   }
 
   if (since >= state.rev) {
@@ -283,11 +286,11 @@ function respondEsp(res) {
   state.cmd = effectiveCmd();
   const age = state.lastOpAt ? Math.min(60000, Date.now() - state.lastOpAt) : 60000;
   state.cart.lastRespondAt = Date.now();
-  res.type('text/plain').send(`${state.cmd.t},${state.cmd.b},${state.cmd.s},${state.rev},${age}`);
+  res.type('text/plain').send(`${state.cmd.t},${state.cmd.b},${state.cmd.s},${state.rev},${age},${state.cmd.r}`);
 }
 
 // ------------------------- logs & utilities -----------------------------
-const CSV_COLS = ['time_iso', 'time_ms', 'type', 't', 'b', 's', 'fs', 'sf', 'pm', 'pos', 'ta', 'ba', 'limit', 'note'];
+const CSV_COLS = ['time_iso', 'time_ms', 'type', 't', 'b', 's', 'r', 'fs', 'sf', 'pm', 'pos', 'ta', 'ba', 'limit', 'note'];
 app.get('/log', (req, res) => {
   const rows = [CSV_COLS.join(',')];
   for (const e of blackbox) {
@@ -363,8 +366,8 @@ setInterval(() => {
 }, 1000);
 
 const srv = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`MGM EV relay v3 listening on :${PORT}`);
-  console.log(`  hold=${HOLD_MS} ms  adaptive=${ADAPTIVE ? 'ON' : 'OFF'}  key=***${CART_KEY.length} chars  log<=${MAX_LOG} rows`);
+  console.log(`MGM EV relay v3.1 (F/R) listening on :${PORT}`);
+  console.log(`  hold=${HOLD_MS} ms  adaptive=${ADAPTIVE ? 'ON' : 'OFF'}  revMax=${REV_MAX}%  key=***${CART_KEY.length} chars  log<=${MAX_LOG} rows`);
   console.log(`  cockpit:  http://localhost:${PORT}/`);
 });
 srv.keepAliveTimeout = 65000;    // keep the cart's TLS connection alive across
