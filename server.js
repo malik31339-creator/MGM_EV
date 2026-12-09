@@ -48,8 +48,8 @@ const CART_KEY   = process.env.CART_KEY || '';
 const HOLD_MS    = clampNum(process.env.HOLD_MS ?? 250, 0, 2000);
 const ADAPTIVE   = process.env.ADAPTIVE !== '0';
 const MAX_LOG    = clampNum(process.env.MAX_LOG ?? 8000, 100, 200000);
-const REV_MAX    = clampNum(process.env.REV_MAX ?? 100, 0, 100);
-const CART_ONLINE_MS = 3000;   // relay<->cart quiet this long => cart "offline"
+const REV_MAX    = clampNum(process.env.REV_MAX ?? 30, 0, 100);
+const CART_ONLINE_MS = 4500;   // tolerates one fast cellular TLS reconnect
 const BRAKE_INTERLOCK = 3;     // b > 3  =>  t = 0   (mirrors the firmware)
 
 if (!CART_KEY) {
