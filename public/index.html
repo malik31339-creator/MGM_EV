@@ -1285,6 +1285,7 @@ $("lim").oninput = e=>{ setLim(clamp(+e.target.value,5,100), false); };
 $("simToggle").checked = sim.on;
 $("simToggle").onchange = e=>{
   for (const k in keys) delete keys[k]; shiftFine=false; st.t=0; st.s=0; st.b=0; shiftHoldUntil=0;
+  st.r = 0; revLocked = false; setLim(fwdLim, false, true); syncGearUi();
   sim.on = e.target.checked; sset("evsim", sim.on?"1":"0");
   log(sim.on ? "SIMULATION on — nothing is sent to the real cart" : "SIMULATION off — live commands", sim.on?"t-warn":"t-info");
   tel=null; lastStatus=null; online=null; lastRespAt=0;
