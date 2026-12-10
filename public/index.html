@@ -441,8 +441,8 @@ footer .right{margin-left:auto;display:flex;gap:8px}
       <div class="dual" style="margin-top:8px">
         <span>requested <b id="strCmd">0</b>%</span><span>position <b id="strPos">–</b></span>
       </div>
-      <div class="hint tiny steering-note" id="steerNote">OPEN-LOOP: release stops steering motor, not wheel centering. No automatic rack limits. Direction reversed for this cart; verify safely.</div>
-      <button id="estop"><span id="estopHold"></span><span style="position:relative">Emergency Brake<small id="estopSub">Space / Esc · latches · hold 1 s to release</small></span></button>
+      <div class="hint tiny steering-note" id="steerNote">OPEN-LOOP PULSED: release stops steering motor, not wheel centering. No automatic rack limits. Direction reversed for this cart; verify safely.</div>
+      <button id="estop"><span id="estopHold"></span><span style="position:relative">Emergency Brake<small id="estopSub">Space / Esc / Gamepad B · latches · hold 1 s to release</small></span></button>
       <div class="src">
         <span id="srcKeys">Keys</span><span id="srcPad">Gamepad</span><span id="srcTouch">Touch</span>
       </div>
@@ -459,11 +459,15 @@ footer .right{margin-left:auto;display:flex;gap:8px}
         <label>Operator throttle limit: <span id="limV" style="color:var(--amber)">15</span> %</label>
         <input type="range" id="lim" min="5" max="100" value="15">
       </div>
+      <div style="margin-top:10px">
+        <label>Steering smoothness / cap: <span id="slimV" style="color:var(--cyan)">45</span> %</label>
+        <input type="range" id="slim" min="15" max="100" value="45">
+      </div>
       <div class="revlock-box" id="revLockPanel">
-        <span id="revLockText">Reverse defaults to a 25 % ceiling when engaged.</span>
+        <span id="revLockText">Reverse defaults to an 18 % ceiling when engaged.</span>
         <button type="button" class="btn-xs" id="revLockBtn" style="display:none">Unlock</button>
       </div>
-      <div class="hint" id="revFwNote" style="margin-top:7px">Server lowers the ceiling automatically when the cart link degrades. ESP32 firmware also hard-caps Reverse at 30 %.</div>
+      <div class="hint" id="revFwNote" style="margin-top:7px">Server lowers the ceiling automatically when the cart link degrades. ESP32 firmware hard-caps Reverse at 18 %.</div>
     </div>
 
     <div class="card" style="flex:1">
@@ -508,11 +512,12 @@ footer .right{margin-left:auto;display:flex;gap:8px}
   <div class="card">
     <h2><span>Connection</span><b id="connState">–</b></h2>
     <div class="settings" style="margin-top:10px">
-      <div><label for="url">Relay URL — blank = this page's server</label><input type="text" id="url" placeholder="https://mgm-ev.onrender.com" autocomplete="off" spellcheck="false"></div>
+      <div><label for="url">Relay URL — blank = this page's server</label><input type="text" id="url" placeholder="https://mgm-ev-xnxe.onrender.com" autocomplete="off" spellcheck="false"></div>
       <div><label for="key">Cart key (CART_KEY on Render)</label><input type="password" id="key" placeholder="secret" autocomplete="off"></div>
       <div class="hint">
-        <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>F</kbd>/<kbd>R</kbd> Forward / Reverse (only when throttle 0 %) · <kbd>0</kbd> neutral steering command (does not centre wheels) · hold <kbd>Shift</kbd> = fine precision · <kbd>Space</kbd>/<kbd>Esc</kbd> E-stop · gamepad: left stick + triggers.<br>
-        Clicking Reverse triggers a 0.9 s brake-hold shift assist (satisfies the ESP32 500 ms brake ≥ 10 % shift interlock) and locks the throttle limit to 25 % until unlocked. Because the ESP32 does not report actual gear back over /esp, visually confirm motion before throttling. Page hide/close attempts a brake command; always keep an independent physical stop.
+        <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>F</kbd>/<kbd>R</kbd> Forward / Reverse (only when throttle 0 %) · <kbd>0</kbd> neutral steering command · hold <kbd>Shift</kbd> = fine half-speed steer · <kbd>Space</kbd>/<kbd>Esc</kbd> E-stop.<br>
+        Gamepad (XInput): Left stick L/R = smooth steering · <kbd>RT</kbd> = throttle (scaled to limit) · <kbd>LT</kbd> = brake · hold <kbd>LB</kbd> = half-speed fine steering · <kbd>B</kbd> / Circle = E-stop.<br>
+        Clicking Reverse triggers a 0.9 s brake-hold shift assist (satisfies the ESP32 300 ms brake ≥ 10 % interlock) and locks the throttle limit to 18 % until unlocked. Always keep an independent physical stop.
       </div>
     </div>
   </div>
@@ -526,7 +531,7 @@ footer .right{margin-left:auto;display:flex;gap:8px}
         <button class="btn danger" id="simDrop">Kill cart link 4 s</button>
         <button class="btn" id="btnLog">⤓ Black-box CSV</button>
       </div>
-      <div class="hint">SIM mode replaces the network with a local model (including 500 ms brake-hold F/R shifting and the 30 % firmware reverse cap). These displays are approximations, not proof of real-world safety. <b style="color:var(--amber)">Nothing is sent to the real vehicle.</b></div>
+      <div class="hint">SIM mode replaces the network with a local model (including 300 ms brake-hold F/R shifting and the 18 % firmware reverse cap). These displays are approximations, not proof of real-world safety. <b style="color:var(--amber)">Nothing is sent to the real vehicle.</b></div>
     </div>
   </div>
 </section>
@@ -540,7 +545,7 @@ footer .right{margin-left:auto;display:flex;gap:8px}
 <script>
 "use strict";
 /* =====================================================================
-   MGM EV Teledrive Console v3.1  —  one file, zero dependencies.
+   MGM EV Teledrive Console v3.2  —  one file, zero dependencies.
    Pipeline: this page --POST /cmd {sid,n,t,b,s,r,k}--> relay --> ESP32.
    ONE request in flight at any time; the newest state always wins.
    ===================================================================== */
@@ -548,11 +553,12 @@ const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------------- state ---------------- */
-const REV_INIT_CAP = 25;   // initial throttle ceiling locked when clicking Reverse
-const SHIFT_ASSIST_MS = 900; // satisfies ESP32 SHIFT_HOLD_MS=500ms + DAC settle + RTT
-const st = { t:0, b:0, s:0, r:0, estop:false, lim:15 };
+const REV_INIT_CAP = 18;     // matches ESP32 REV_THROTTLE_MAX with DAC_START active
+const SHIFT_ASSIST_MS = 900; // satisfies ESP32 SHIFT_HOLD_MS=300ms + DAC settle + RTT
+const st = { t:0, b:0, s:0, r:0, estop:false, lim:15, slim:45 };
 let fwdLim = 15;
 let revLocked = false;
+let padFine = false;
 let shiftHoldUntil = 0;
 let shiftHoldStart = 0;
 
@@ -581,8 +587,10 @@ function effective(){
   if (st.estop) return { t:0, b:100, s:0, r:0 };
   const shifting = isShifting();
   const b = shifting ? Math.max(st.b, 20) : st.b;
-  const t = (shifting || b > 3) ? 0 : Math.min(st.t, st.lim);
-  return { t, b, s: st.s, r: st.r };
+  const t = (shifting || b > 3) ? 0 : Math.min(Math.round(st.t), st.lim);
+  const fineScale = (shiftFine || padFine) ? 0.5 : 1;
+  const s = Math.round(clamp(st.s, -100, 100) * (st.slim / 100) * fineScale);
+  return { t, b, s, r: st.r };
 }
 
 /* ---------------- event log ---------------- */
@@ -611,7 +619,7 @@ function syncGearUi(){
     const pct = clamp((performance.now() - shiftHoldStart) / SHIFT_ASSIST_MS * 100, 0, 100);
     $("shiftBar").style.display = "block";
     $("shiftBarFill").style.width = pct.toFixed(0) + "%";
-    $("gearMsg").textContent = (rev ? "Shifting to REVERSE" : "Shifting to FORWARD") + " — holding brake 20 % (0.5 s ESP32 interlock)…";
+    $("gearMsg").textContent = (rev ? "Shifting to REVERSE" : "Shifting to FORWARD") + " — holding brake 20 % (ESP32 interlock)…";
   } else {
     $("shiftBar").style.display = "none";
     $("gearMsg").textContent = rev
@@ -631,7 +639,7 @@ function syncGearUi(){
     box.className = "revlock-box locked";
     btn.style.display = "inline-flex";
     btn.textContent = "Unlock";
-    txt.textContent = "REV LIMIT LOCKED at " + st.lim + " % (throttle 0 % until W pressed).";
+    txt.textContent = "REV LIMIT LOCKED at " + st.lim + " % (throttle 0 % until W/RT pressed).";
   } else {
     box.className = "revlock-box unlocked";
     btn.style.display = "inline-flex";
@@ -687,7 +695,7 @@ $("revLockBtn").addEventListener("click", ()=>{
     setLim(REV_INIT_CAP, false, true);
     log("Reverse throttle limit locked at " + REV_INIT_CAP + " %.", "t-warn");
   } else {
-    log("Reverse throttle limit unlocked — slider/presets editable (ESP32 still caps at 30 %).", "t-info");
+    log("Reverse throttle limit unlocked — slider/presets editable (ESP32 still caps at 18 %).", "t-info");
   }
   syncGearUi(); drawAll();
 });
@@ -716,9 +724,9 @@ function simLinkUp(){ return Date.now() > sim.outageUntil; }
 function simGovernor(){
   if (!simLinkUp()) return { limit:0, reason:"cart link lost" };
   const w = sim.rttEma;
-  if (w>2500) return { limit:0,  reason:`cart RTT ${Math.round(w)} ms` };
-  if (w>1800) return { limit:25, reason:`cart RTT ${Math.round(w)} ms` };
-  if (w>1200) return { limit:50, reason:`cart RTT ${Math.round(w)} ms` };
+  if (w>2800) return { limit:0,  reason:`cart RTT ${Math.round(w)} ms` };
+  if (w>2000) return { limit:25, reason:`cart RTT ${Math.round(w)} ms` };
+  if (w>1300) return { limit:50, reason:`cart RTT ${Math.round(w)} ms` };
   return { limit:100, reason:"ok" };
 }
 function simRequest(bodyObj){
@@ -781,7 +789,7 @@ setInterval(()=>{
       if (wantRev !== sim.tel.actualRev){
         if (q.t === 0 && sim.tel.ta === 0 && q.b >= 10){
           if (!sim.tel.shiftSince) sim.tel.shiftSince = Date.now();
-          else if (Date.now() - sim.tel.shiftSince >= 500){
+          else if (Date.now() - sim.tel.shiftSince >= 300){
             sim.tel.actualRev = wantRev;
             sim.tel.shiftSince = 0;
             simLog("gear", { r: wantRev ? 1 : 0, note: "sim shifted to " + (wantRev ? "REV" : "FWD") });
@@ -792,7 +800,7 @@ setInterval(()=>{
       } else {
         sim.tel.shiftSince = 0;
       }
-      sim.tel.ta = sim.tel.actualRev ? Math.min(q.t, 30) : q.t;
+      sim.tel.ta = sim.tel.actualRev ? Math.min(q.t, REV_INIT_CAP) : q.t;
       sim.tel.ba = q.b;
     }
     if (sim.tel.fs !== 0){ simLog("cartfs", {fs:0, note:"cart failsafe cleared"}); sim.tel.fs = 0; }
@@ -814,7 +822,7 @@ async function sendNow(){
   const t0 = performance.now();
   const ctl = new AbortController();
   inflight = ctl;
-  const to = setTimeout(()=>ctl.abort(), 1500);
+  const to = setTimeout(()=>ctl.abort(), 2200);
   try{
     let j;
     if (requestWasSim){ j = await simRequest(bodyObj); }
@@ -873,7 +881,7 @@ addEventListener("pagehide", ()=>{
 });
 document.addEventListener("visibilitychange", ()=>{
   if (document.hidden){
-    st.t=0; st.s=0; st.b=100; shiftHoldUntil=0; for(const k in keys) delete keys[k]; shiftFine=false;
+    st.t=0; st.s=0; st.b=100; shiftHoldUntil=0; for(const k in keys) delete keys[k]; shiftFine=false; padFine=false;
     log("page hidden — full brake commanded","t-warn");
     drawAll();
     if (inflight && inflight.abort) inflight.abort();
@@ -886,7 +894,7 @@ document.addEventListener("visibilitychange", ()=>{
 });
 
 /* =====================================================================
-   INPUT — keyboard (ramped), gamepad (analog), pointer (drag tracks)
+   INPUT — keyboard (smooth ramped), gamepad (curved), pointer (drag)
    ===================================================================== */
 const keys = {};
 let kbThr=false, kbBrk=false, kbStr=false;
@@ -895,9 +903,10 @@ addEventListener("keydown", e=>{
   const tag = e.target && e.target.tagName;
   const isText = tag==="INPUT" && (e.target.type==="text"||e.target.type==="password");
   if (isText) return;
+  shiftFine = !!e.shiftKey;
   const k = e.key.toLowerCase();
   if (k===" "||k==="escape"){ e.preventDefault(); if(!e.repeat) engageEstop(); return; }
-  if (k==="shift"){ shiftFine = true; return; }
+  if (k==="shift") return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat){
     if (k==="r"){ e.preventDefault(); selectGear(1); return; }
     if (k==="f"){ e.preventDefault(); selectGear(0); return; }
@@ -910,15 +919,16 @@ addEventListener("keydown", e=>{
   }
 });
 addEventListener("keyup", e=>{
+  shiftFine = !!e.shiftKey;
   const k = e.key.toLowerCase();
-  if (k==="shift"){ shiftFine = false; return; }
+  if (k==="shift") return;
   delete keys[k];
 });
-addEventListener("blur", ()=>{ for(const k in keys) delete keys[k]; shiftFine=false; st.t=0; st.b=0; st.s=0; drawAll(); });
+addEventListener("blur", ()=>{ for(const k in keys) delete keys[k]; shiftFine=false; padFine=false; st.t=0; st.b=0; st.s=0; drawAll(); });
 setInterval(()=>{
   const up=keys.w||keys.arrowup, dn=keys.s||keys.arrowdown, lf=keys.a||keys.arrowleft, rt=keys.d||keys.arrowright;
   const F = shiftFine;
-  const rThr = F?0.5:1, rBrk = F?6:12, rStr = F?4:7;
+  const rThr = 1, rBrk = F?6:12, rStr = F?2:4;
   let ch=false;
   if (up && !isShifting()){ st.t=clamp(st.t+rThr,0,st.lim); ch=true; }
   if (dn){ st.b=clamp(st.b+rBrk,0,100); st.t=0; ch=true; } else if (st.b && kbBrk){ st.b=0; ch=true; }
@@ -931,32 +941,41 @@ setInterval(()=>{
   if (ch) drawAll();
 }, 40);
 
-/* gamepad */
+/* gamepad (XInput: smooth quadratic stick, RT/LT triggers, LB fine, B E-Stop) */
 let padInfo = "";
 function pollPad(){
   let p = null;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const q of pads){ if (q && q.connected){ p = q; break; } }
-  if (!p){ if (padInfo){ padInfo=""; srcActive.pad=false; srcActive.padAt=-Infinity; st.t=0; st.s=0; st.b=0; $("srcPad").classList.remove("on"); } return; }
+  if (!p){
+    if (padInfo){
+      padInfo=""; padFine=false; srcActive.pad=false; srcActive.padAt=-Infinity;
+      st.t=0; st.s=0; st.b=0; $("srcPad").classList.remove("on");
+    }
+    return;
+  }
   if (!padInfo){
     padInfo = (p.id||"gamepad").slice(0,26);
     srcActive.pad = true; $("srcPad").classList.add("on");
     log("gamepad connected: " + padInfo, "t-info");
   }
-  const dz = v => Math.abs(v)<0.09 ? 0 : v;
-  const ax = dz(p.axes[0]||0);
+  if (p.buttons[1] && p.buttons[1].pressed){ engageEstop(); return; }
+  padFine = !!(p.buttons[4] && p.buttons[4].pressed);
+
+  const rawX = p.axes[0] || 0;
+  const absX = Math.abs(rawX);
+  const scaledX = absX < 0.12 ? 0 : Math.sign(rawX) * Math.pow((absX - 0.12) / 0.88, 2);
+
   const rt = p.buttons[7] ? p.buttons[7].value : 0;
   const lt = p.buttons[6] ? p.buttons[6].value : 0;
-  const ay = dz(p.axes[1]||0);
-  const thr = rt>0.02 ? rt : (Math.abs(ay)>0.02 ? clamp(-ay,0,1) : 0);
-  const moving = Math.abs(ax)>0 || thr>0 || lt>0;
+  const moving = Math.abs(scaledX) > 0 || rt > 0.03 || lt > 0.03;
   if (moving) srcActive.padAt = performance.now();
   const padOwns = performance.now() - srcActive.padAt < 400;
   if (padOwns){
-    st.s = Math.round(ax*100);
-    st.t = isShifting() ? 0 : Math.round(thr*100);
-    st.b = Math.round(lt*100);
-    if (st.b>3) st.t=0;
+    st.s = Math.round(scaledX * 100);
+    st.t = isShifting() ? 0 : Math.round(rt * st.lim);
+    st.b = Math.round(lt * 100);
+    if (st.b > 3) st.t = 0;
   }
   drawAll();
 }
@@ -975,7 +994,12 @@ function track(el, vertical, onVal, onRelease){
   el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); el.addEventListener("lostpointercapture", end);
 }
 track($("brk"), true,  v=>{ st.b=clamp(Math.round(v),0,100); if(st.b>3) st.t=0; }, ()=>{ st.b=0; });
-track($("str"), false, v=>{ v=clamp(Math.round(v),-100,100); st.s=Math.abs(v)<3?0:v; }, ()=>{ st.s=0; });
+track($("str"), false, v=>{
+  v = clamp(v, -100, 100);
+  if (Math.abs(v) < 4) { st.s = 0; return; }
+  const norm = (Math.abs(v) - 4) / 96;
+  st.s = Math.round(Math.sign(v) * (0.35 * norm + 0.65 * norm * norm) * 100);
+}, ()=>{ st.s = 0; });
 (function(){
   const el = $("thrGauge");
   let active = false;
@@ -1095,7 +1119,7 @@ function drawBars(){
   const f = $("str").querySelector(".fill"), c = $("str").querySelector(".cap");
   const p = 50 + eff.s/2;
   f.style.left = Math.min(50,p)+"%"; f.style.width = Math.abs(eff.s)/2+"%"; c.style.left = p+"%";
-  $("strV").textContent = "steer " + eff.s + " %";
+  $("strV").textContent = "steer " + eff.s + " %" + ((shiftFine || padFine) ? " (fine)" : "");
   $("strCmd").textContent = eff.s;
   const wheelAng = (tel && tel.pm===1 && tel.pos!=null) ? tel.pos : eff.s;
   $("strPos").textContent = (tel && tel.pm===1) ? wheelAng+" %" : "open-loop";
@@ -1106,7 +1130,7 @@ function drawBars(){
   $("thrTag").style.color = (st.r && revLocked) ? "var(--amber)" : "";
   const eb = $("estop");
   eb.classList.toggle("latched", st.estop);
-  $("estopSub").textContent = st.estop ? "latched · hold 1 s to release" : "Space / Esc · latches · hold 1 s to release";
+  $("estopSub").textContent = st.estop ? "latched · hold 1 s to release" : "Space / Esc / Gamepad B · latches · hold 1 s to release";
 }
 function drawSpark(){
   const cv = $("spark"), dpr = devicePixelRatio||1;
@@ -1191,7 +1215,7 @@ function drawTelemetry(){
   $("strMode").textContent = tel.pm ? "closed-loop" : "open-loop";
   $("steerNote").textContent = tel.pm
     ? "CLOSED-LOOP: release/E-stop stops steering where it sits (no auto-centre). Direction reversed for this cart; verify safely."
-    : "OPEN-LOOP: release stops steering motor, not wheel centering. No automatic rack limits. Direction reversed for this cart; verify safely.";
+    : "OPEN-LOOP PULSED: release stops steering motor, not wheel centering. No automatic rack limits. Direction reversed for this cart; verify safely.";
   $("tRev").textContent = (lastStatus?lastStatus.rev:"–")+" / "+n;
   $("tRtt").textContent = cartRtt>=0 ? cartRtt+" ms" : "–";
   $("tSeen").textContent = online===false ? "stale" : (lastCartSeen>=0 ? lastCartSeen+" ms" : "–");
@@ -1218,7 +1242,7 @@ function drawBanner(){
   const b = $("banner"), txt = $("bannerText"), sub = $("bannerSub");
   let level = null, t = "", s = "";
   const online = lastStatus ? (lastStatus.cart && lastStatus.cart.online !== false) : null;
-  const opDown = online===null ? false : (online===false ? true : (lastRespAt ? (performance.now()-lastRespAt>1600) : false));
+  const opDown = online===null ? false : (online===false ? true : (lastRespAt ? (performance.now()-lastRespAt>2600) : false));
   if (st.estop){ level="crit"; t="E-STOP ENGAGED — full brake commanded to the cart"; s="hold the button for one second to release · gear reset to Forward · throttle re-arms from zero"; }
   else if (tel && tel.online!==false && tel.fs && tel.fs!==0){ level="crit"; t="CART FAILSAFE: "+(FS[tel.fs]||tel.fs); s="firmware reports a fault and requests braking; physical brake action is not verified"; }
   else if (tel && tel.online!==false && Number.isFinite(Number(tel.sf)) && Number(tel.sf)!==0){ level="crit"; t="STEERING FAULT: "+(SF[tel.sf]||tel.sf); s="firmware reports a steering fault; verify the vehicle and use the independent stop"; }
@@ -1227,8 +1251,8 @@ function drawBanner(){
   else if (opDown && !sim.on){ level="crit"; t="OPERATOR LINK STALLED"; s="no successful relay round trip for seconds — cart may detect stale operator; verify physical stop"; }
   else if (online===null && !sim.on && Date.now()-bootAt>4000){ level="warn"; t="NO RELAY CONTACT YET"; s="check the URL and key — or flip SIM on to explore the console"; }
   else if (lastStatus && lastStatus.limit!=null && lastStatus.limit<100){ level="warn"; t="SPEED ENVELOPE LIMITED TO "+lastStatus.limit+" %"; s="adaptive governor: "+lastStatus.limitReason; }
-  else if (st.r===1 && !revLocked && st.lim > 30){ level="warn"; t="REVERSE LIMIT SET ABOVE 30 % ("+st.lim+" %)"; s="ESP32 firmware hard-caps Reverse at REV_THROTTLE_MAX = 30 %"; }
-  else if (sim.on){ level="info"; t="SIMULATION — no commands leave this browser"; s="test Forward/Reverse, 25 % Reverse cap, steering, E-stop and link-drop safely"; }
+  else if (st.r===1 && !revLocked && st.lim > REV_INIT_CAP){ level="warn"; t="REVERSE LIMIT SET ABOVE " + REV_INIT_CAP + " % ("+st.lim+" %)"; s="ESP32 firmware hard-caps Reverse at REV_THROTTLE_MAX = " + REV_INIT_CAP + " %"; }
+  else if (sim.on){ level="info"; t="SIMULATION — no commands leave this browser"; s="test Forward/Reverse, smooth steering, E-stop and link-drop safely"; }
   if (!level){ b.style.display="none"; return; }
   b.style.display="flex"; b.className = level==="info"?"info":level;
   txt.textContent = t; sub.textContent = s;
@@ -1249,7 +1273,7 @@ function drawAll(){ syncGearUi(); drawGauge(); drawBars(); }
 setInterval(drawSpark, 250);
 setInterval(()=>{
   drawSpark();
-  if (online===true && performance.now()-lastRespAt>1600){
+  if (online===true && performance.now()-lastRespAt>2600){
     online=false; pill("pillOp","bad","Operator stalled");
   }
 }, 500);
@@ -1259,7 +1283,9 @@ setInterval(()=>{
    ===================================================================== */
 $("url").value = sget("evurl",""); $("key").value = sget("evkey","");
 st.lim = 15; fwdLim = 15;
+st.slim = clamp(+sget("evslim", 45), 15, 100);
 $("lim").value = st.lim; $("limV").textContent = st.lim;
+$("slim").value = st.slim; $("slimV").textContent = st.slim;
 $("url").onchange = e=>{ sset("evurl", e.target.value.trim()); log("relay URL set","t-info"); };
 $("key").onchange = e=>{ sset("evkey", e.target.value); authFail=false; log("cart key updated","t-info"); };
 function setLim(v, logIt, force){
@@ -1282,9 +1308,16 @@ document.querySelectorAll("#limPresets .chip").forEach(c=>{
 });
 setLim(st.lim, false, true);
 $("lim").oninput = e=>{ setLim(clamp(+e.target.value,5,100), false); };
+$("slim").oninput = e=>{
+  st.slim = clamp(+e.target.value, 15, 100);
+  $("slimV").textContent = st.slim;
+  sset("evslim", st.slim);
+  drawAll();
+};
 $("simToggle").checked = sim.on;
 $("simToggle").onchange = e=>{
-  for (const k in keys) delete keys[k]; shiftFine=false; st.t=0; st.s=0; st.b=0; shiftHoldUntil=0;
+  for (const k in keys) delete keys[k]; shiftFine=false; padFine=false;
+  st.t=0; st.s=0; st.b=0; shiftHoldUntil=0;
   st.r = 0; revLocked = false; setLim(fwdLim, false, true); syncGearUi();
   sim.on = e.target.checked; sset("evsim", sim.on?"1":"0");
   log(sim.on ? "SIMULATION on — nothing is sent to the real cart" : "SIMULATION off — live commands", sim.on?"t-warn":"t-info");
@@ -1384,7 +1417,7 @@ for (const id of ["estop","simDrop","btnLog","btnFwd","btnRev","revLockBtn"]) {
 drawAll(); drawSpark();
 pill("pillOp","warn","Operator …"); pill("pillCart","warn","Cart …"); pill("pillSafe","warn","Failsafe …");
 setConn("connecting…");
-log("Teledrive workstation ready — steering sign inverted; verify before use.","t-info");
+log("Teledrive workstation v3.2 ready — steering sign inverted; verify before use.","t-info");
 if (sim.on) log("SIMULATION starts on — verify before enabling live mode","t-warn");
 if (!location.protocol.startsWith("http") && !$("url").value)
   log("opened as a local file — enter the relay URL below, or use SIM","t-warn");
