@@ -1,5 +1,5 @@
 /*
-  MGM EV relay  -  MGM JNEC teleoperated EV cart, server v3
+  MGM EV relay  -  MGM JNEC teleoperated EV cart, server v3.2
   ==========================================================================
   Wire protocol (backwards-compatible with v2 5-field ESP32 firmware):
 
@@ -14,26 +14,15 @@
                 HOLD_MS (default 250 ms) and answered the instant a new
                 command arrives.
 
-  New in v3
-   * Latency-adaptive speed governor ("flight envelope"): the effective
-     throttle ceiling is reduced automatically when the relay<->cart RTT
-     degrades. Enforced at the /esp egress, so it cannot be bypassed by a
-     misbehaving browser. Disable with env ADAPTIVE=0.
-   * Black-box recorder: every applied command, telemetry snapshot and
-     safety event is kept in a ring buffer; GET /log downloads it as CSV
-     (evidence for the paper + incident analysis).
-   * Cart RTT measured from the poll gap (EMA), exactly like v2, and
-     reported to the cockpit together with the adaptive-limit reason.
-   * keepAliveTimeout raised to 65 s so Render's proxy does not churn the
-     cart's keep-alive TLS connection.
-   * Brake interlock (b > 3 forces t = 0) still enforced server-side, in
-     addition to the cart's own firmware interlock.
-   * POST/GET /vid: the cart phone registers its live-video tunnel URL
-     (key-gated) and the cockpit auto-follows it (AUTO video mode), so a
-     restarted Cloudflare quick tunnel never needs manual URL re-pasting.
+  Updates in v3.2:
+   * REV_MAX defaults to 30% (matches server-side reverse safety ceiling).
+   * CART_ONLINE_MS raised to 5500 ms so a brief cellular TLS reconnect never
+     flashes false "CART LINK DOWN".
+   * Adaptive governor separates EMA from single spikes so one cellular blip
+     does not drop throttle ceiling to 0%.
 
   Env:  PORT (Render sets it), CART_KEY (required), HOLD_MS (default 250),
-        ADAPTIVE (default on), MAX_LOG (default 8000 rows), REV_MAX (default 100)
+        ADAPTIVE (default on), MAX_LOG (default 8000 rows), REV_MAX (default 30)
   ==========================================================================
 */
 
@@ -49,7 +38,7 @@ const HOLD_MS    = clampNum(process.env.HOLD_MS ?? 250, 0, 2000);
 const ADAPTIVE   = process.env.ADAPTIVE !== '0';
 const MAX_LOG    = clampNum(process.env.MAX_LOG ?? 8000, 100, 200000);
 const REV_MAX    = clampNum(process.env.REV_MAX ?? 30, 0, 100);
-const CART_ONLINE_MS = 4500;   // tolerates one fast cellular TLS reconnect
+const CART_ONLINE_MS = 5500;   // tolerates a brief cellular TLS reconnect
 const BRAKE_INTERLOCK = 3;     // b > 3  =>  t = 0   (mirrors the firmware)
 
 if (!CART_KEY) {
@@ -63,18 +52,15 @@ function clampNum(v, lo, hi) { const n = Number(v); if (!Number.isFinite(n)) ret
 function clampI(v, lo, hi)   { const n = Math.round(Number(v)); if (!Number.isFinite(n)) return 0; return Math.min(hi, Math.max(lo, n)); }
 
 // ------------------------------- state ----------------------------------
-// The server is deliberately stateless apart from this: the latest command,
-// a bit of telemetry, and the black-box ring. One dropped packet can never
-// break a session - the cart simply gets the newest state next poll.
 const state = {
   rev: 0, seq: 0,
   raw: { t: 0, b: 0, s: 0, r: 0 },   // last accepted operator command (clamped)
   cmd: { t: 0, b: 0, s: 0, r: 0 },   // effective = raw + interlock + adaptive limit
   sid: null, lastN: 0,
-  lastOpAt: 0, opIntEma: null, // when the browser last spoke / its interval EMA
+  lastOpAt: 0, opIntEma: null,
   cart: {
     lastSeen: 0, lastRespondAt: 0,
-    rtt: null, rttEma: null,   // relay<->cart round trip, measured from poll gap
+    rtt: null, rttEma: null,
     fs: 2, sf: 0, pm: 0, pos: 0, ta: 0, ba: 0,
   },
   limit: 100, limitReason: 'ok',
@@ -94,9 +80,6 @@ function logEvent(type, fields) {
 }
 
 // --------------------- latency-adaptive governor ------------------------
-// The cart's own failsafes stop the vehicle when the link is *dead*.
-// The governor shrinks the *speed envelope* while the link is merely *bad*,
-// so a jittery cellular moment cannot arrive with full throttle authority.
 function updateLimit() {
   let limit = 100, reason = 'ok';
   if (!ADAPTIVE) {
@@ -104,14 +87,13 @@ function updateLimit() {
   } else if (!state.cart.lastSeen || Date.now() - state.cart.lastSeen > CART_ONLINE_MS) {
     limit = 0; reason = 'cart link lost';
   } else if (state.cart.rttEma == null && state.cart.rtt == null) {
-    limit = 100; reason = 'cart link ok';        // first sample not yet in
+    limit = 100; reason = 'cart link ok';
   } else {
-    // react to the freshest measurement instantly (a spike is a warning),
-    // recover smoothly through the EMA (one bad poll must not latch a halt)
-    const worst = Math.max(state.cart.rtt ?? 0, state.cart.rttEma ?? 0);
-    if (worst > 2500)      limit = 0,  reason = `cart RTT ${Math.round(worst)} ms`;
-    else if (worst > 1800) limit = 25, reason = `cart RTT ${Math.round(worst)} ms`;
-    else if (worst > 1200) limit = 50, reason = `cart RTT ${Math.round(worst)} ms`;
+    const ema = state.cart.rttEma ?? state.cart.rtt ?? 0;
+    const spike = state.cart.rtt ?? 0;
+    if (ema > 2800 || spike > 4200)      limit = 0,  reason = `cart RTT ${Math.round(ema)} ms`;
+    else if (ema > 2000 || spike > 3000) limit = 25, reason = `cart RTT ${Math.round(ema)} ms`;
+    else if (ema > 1300)                 limit = 50, reason = `cart RTT ${Math.round(ema)} ms`;
   }
   if (limit !== state.limit) {
     logEvent('limit', { limit, reason, cartRtt: Math.round(state.cart.rttEma ?? -1) });
@@ -126,7 +108,7 @@ function effectiveCmd() {
   let te = t;
   if (b > BRAKE_INTERLOCK) te = 0;   // brake always wins (also enforced in firmware)
   te = Math.min(te, state.limit);    // adaptive envelope
-  if (r) te = Math.min(te, REV_MAX); // optional server-side reverse ceiling
+  if (r) te = Math.min(te, REV_MAX); // server-side reverse ceiling
   return { t: te, b, s, r: r ? 1 : 0 };
 }
 
@@ -138,7 +120,7 @@ function statusJson(applied) {
     applied: !!applied,
     n: state.lastN,
     rev: state.rev,
-    t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r, // effective
+    t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r,
     raw: { t: state.raw.t, b: state.raw.b, s: state.raw.s, r: state.raw.r },
     limit: state.limit,
     limitReason: state.limitReason,
@@ -162,11 +144,8 @@ function statusJson(applied) {
 // ------------------------------- app ------------------------------------
 const app = express();
 app.disable('x-powered-by');
-app.use(express.text({ type: () => true, limit: '1kb' }));   // every body is a short string
+app.use(express.text({ type: () => true, limit: '1kb' }));
 
-// CORS: the cockpit may be served from here (same-origin) or opened as a
-// local file / another host. text/plain body => simple request, no preflight,
-// but the response still needs the header to be readable cross-origin.
 app.use((req, res, next) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -180,7 +159,7 @@ app.post('/cmd', (req, res) => {
   const body = typeof req.body === 'string' ? req.body.trim() : '';
   let m = null;
   if (body.startsWith('{')) { try { m = JSON.parse(body); } catch (e) { /* fall through */ } }
-  if (!m && body.length) {                       // legacy CSV "t,b,s[,n[,r]]"
+  if (!m && body.length) {
     const p = body.split(',');
     if (p.length >= 3) m = { t: p[0], b: p[1], s: p[2], n: p[3], r: p[4] };
   }
@@ -196,12 +175,12 @@ app.post('/cmd', (req, res) => {
   const r = (m.r === true || Number(m.r) > 0) ? 1 : 0;
 
   let applied = false;
-  if (sid !== state.sid) {                       // new page load / new operator
+  if (sid !== state.sid) {
     if (state.sid !== null) logEvent('session', { sid, note: 'new operator session' });
     state.sid = sid;
-    state.lastN = n - 1;                         // accept its first sequence number
+    state.lastN = n - 1;
   }
-  if (n > state.lastN) {                         // out-of-order / stale n ignored
+  if (n > state.lastN) {
     state.lastN = n;
     state.seq++;
     const prev = state.lastOpAt;
@@ -216,12 +195,12 @@ app.post('/cmd', (req, res) => {
     state.rev = state.seq;
 
     const key = `${state.cmd.t},${state.cmd.b},${state.cmd.s},${state.cmd.r},${state.limit}`;
-    if (key !== lastCmdLogKey) {                 // log on change only
+    if (key !== lastCmdLogKey) {
       lastCmdLogKey = key;
       logEvent('cmd', { t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r,
                         rawT: t, limit: state.limit, fs: state.cart.fs, ta: state.cart.ta, ba: state.cart.ba });
     }
-    wakeCart();                                  // answer parked /esp polls now
+    wakeCart();
     applied = true;
   }
   res.json(statusJson(applied));
@@ -240,8 +219,6 @@ app.post('/esp', (req, res) => {
   const c = state.cart;
   const nowMs = Date.now();
 
-  // relay<->cart RTT: the cart re-POSTs immediately after every reply, so the
-  // gap between "we answered" and "it asks again" is one full round trip.
   if (c.lastRespondAt && nowMs - c.lastRespondAt < 10000) {
     const sample = Math.max(0, nowMs - c.lastRespondAt);
     c.rtt = sample;
@@ -254,18 +231,17 @@ app.post('/esp', (req, res) => {
   c.ta = clampI(num(5), 0, 100); c.ba = clampI(num(6), 0, 100);
   if (c.fs !== fsPrev) logEvent('cartfs', { fs: c.fs, sf: c.sf, note: `cart failsafe ${fsPrev} -> ${c.fs}` });
 
-  if (nowMs - lastTelLogAt >= 1000) {            // ~1 Hz telemetry snapshots
+  if (nowMs - lastTelLogAt >= 1000) {
     lastTelLogAt = nowMs;
     logEvent('tel', { fs: c.fs, sf: c.sf, pm: c.pm, pos: c.pos, ta: c.ta, ba: c.ba,
                       t: state.cmd.t, b: state.cmd.b, s: state.cmd.s, r: state.cmd.r, limit: state.limit });
   }
 
   if (since >= state.rev) {
-    // nothing newer than the cart already has -> long-poll until a command
     const w = { res, timer: null, since };
     w.timer = setTimeout(() => { waiters.delete(w); respondEsp(w.res); }, HOLD_MS);
     waiters.add(w);
-    res.on('close', () => {                       // cart dropped / socket reset
+    res.on('close', () => {
       if (waiters.has(w)) { clearTimeout(w.timer); waiters.delete(w); }
     });
     return;
@@ -282,7 +258,7 @@ function wakeCart() {
 }
 
 function respondEsp(res) {
-  updateLimit();                    // envelope enforced at egress, always fresh
+  updateLimit();
   state.cmd = effectiveCmd();
   const age = state.lastOpAt ? Math.min(60000, Date.now() - state.lastOpAt) : 60000;
   state.cart.lastRespondAt = Date.now();
@@ -316,20 +292,15 @@ app.get('/state', (req, res) => res.json(Object.assign(statusJson(false), {
 app.get('/health', (req, res) => res.type('text/plain').send('ok'));
 
 // ------------------------------- /vid -----------------------------------
-// Video-plane registration (Stage 2).  The cart phone runs the Cloudflare
-// quick tunnel, whose public URL is RANDOM and changes whenever the tunnel
-// restarts.  Instead of re-pasting URLs into the cockpit mid-demo, the phone
-// script registers the tunnel here (key-gated POST) and the cockpit auto-
-// follows it (key-gated GET) while in AUTO video mode.
 const vid = { url: null, at: 0 };
 app.post('/vid', (req, res) => {
   let url = null, key = null;
   if (req.query && (req.query.url || req.query.key)) { url = req.query.url; key = req.query.key; }
   const body = typeof req.body === 'string' ? req.body.trim() : '';
-  if (!url && body.startsWith('{')) {                 // {"url":"...","k":"..."}
+  if (!url && body.startsWith('{')) {
     try { const m = JSON.parse(body); url = m.url; key = m.k ?? m.key ?? key; } catch (e) { /* fall through */ }
   }
-  if (!url && body.length) {                          // legacy CSV "url,key"
+  if (!url && body.length) {
     const i = body.lastIndexOf(',');
     if (i > 0) { url = body.slice(0, i); key = body.slice(i + 1); }
   }
@@ -366,11 +337,11 @@ setInterval(() => {
 }, 1000);
 
 const srv = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`MGM EV relay v3.1 (F/R) listening on :${PORT}`);
-  console.log(`  hold=${HOLD_MS} ms  adaptive=${ADAPTIVE ? 'ON' : 'OFF'}  revMax=${REV_MAX}%  key=***${CART_KEY.length} chars  log<=${MAX_LOG} rows`);
+  console.log(`MGM EV relay v3.2 (F/R + Stable Link) listening on :${PORT}`);
+  console.log(`  hold=${HOLD_MS} ms  adaptive=${ADAPTIVE ? 'ON' : 'OFF'}  revMax=${REV_MAX}%  onlineMs=${CART_ONLINE_MS}  key=***${CART_KEY.length} chars  log<=${MAX_LOG} rows`);
   console.log(`  cockpit:  http://localhost:${PORT}/`);
 });
-srv.keepAliveTimeout = 65000;    // keep the cart's TLS connection alive across
-srv.headersTimeout = 70000;      // Render proxy idle timeouts (default 5 s!)
+srv.keepAliveTimeout = 65000;
+srv.headersTimeout = 70000;
 
 process.on('SIGTERM', () => { console.log('SIGTERM, shutting down'); srv.close(() => process.exit(0)); });
